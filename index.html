@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BC-RPS - Smart Parcel Sorting Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root {
+            --bg-page: #F5F6FA;
+            --bg-card: #FFFFFF;
+            --bg-console: #F6F5FD;
+            --border-color: #E8E3F2;
+            --text-primary: #434953;
+            --text-muted: #64748B;
+
+            --kpi-total: #3D4551;
+            --kpi-sorted: #578B7D;
+            --kpi-rejected: #B47D86;
+            --kpi-accuracy: #6E84AA;
+            --kpi-throughput: #826FA2;
+
+            --btn-export: #9FBAFD;
+            --btn-start: #A8EFCD;
+            --btn-stop: #FDE389;
+            --btn-estop: #FDA6A4;
+
+            --pill-running: #DAFBE6;
+            --pill-sorted: #BFF3DC;
+            --pill-com: #D2E7FC;
+            --pill-usb: #EEEBFC;
+            --pill-critical: #F6CBD1;
+            --pill-warning: #F7E2B2;
+
+            --bar-gate1: #8BD9C9;
+            --bar-gate2: #98C5FC;
+            --bar-gate3: #FCD882;
+            --bar-gate4: #C7B8FD;
+            --bar-gate5: #FEA6A5;
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-primary);
+        }
+
+        .theme-card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            box-shadow: 0 1px 3px rgba(67, 73, 83, 0.05);
+        }
+
+        .theme-console {
+            background-color: var(--bg-console);
+            border: 1px solid var(--border-color);
+        }
+
+        .theme-input {
+            background-color: var(--bg-console);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        .theme-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .theme-input:focus {
+            outline: none;
+            border-color: var(--btn-export);
+            box-shadow: 0 0 0 2px rgba(159, 186, 253, 0.3);
+        }
+
+        .theme-btn-neutral {
+            background-color: var(--bg-console);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        .theme-btn-neutral:hover {
+            background-color: var(--pill-usb);
+        }
+
+        .btn-export {
+            background-color: var(--btn-export);
+            color: var(--text-primary);
+        }
+        .btn-export:hover { filter: brightness(0.95); }
+
+        .btn-start {
+            background-color: var(--btn-start);
+            color: var(--text-primary);
+        }
+        .btn-start:hover { filter: brightness(0.95); }
+
+        .btn-stop {
+            background-color: var(--btn-stop);
+            color: var(--text-primary);
+        }
+        .btn-stop:hover { filter: brightness(0.95); }
+
+        .btn-estop {
+            background-color: var(--btn-estop);
+            color: #5C1D24;
+        }
+        .btn-estop:hover { filter: brightness(0.95); }
+
+        .pill-running {
+            background-color: var(--pill-running);
+            color: #245946;
+            border-color: #A7E6C4;
+        }
+
+        .pill-sorted {
+            background-color: var(--pill-sorted);
+            color: #265949;
+            border-color: #96DFC0;
+        }
+
+        .pill-com {
+            background-color: var(--pill-com);
+            color: #294D7A;
+            border-color: #AED0F5;
+        }
+
+        .pill-usb {
+            background-color: var(--pill-usb);
+            color: var(--kpi-throughput);
+            border-color: var(--border-color);
+        }
+
+        .pill-critical {
+            background-color: var(--pill-critical);
+            color: #8A303C;
+            border-color: #E5A7B1;
+        }
+
+        .pill-warning {
+            background-color: var(--pill-warning);
+            color: #7A5611;
+            border-color: #E6C782;
+        }
+
+        .gate-chip-1 { border-bottom: 3px solid var(--bar-gate1); }
+        .gate-chip-2 { border-bottom: 3px solid var(--bar-gate2); }
+        .gate-chip-3 { border-bottom: 3px solid var(--bar-gate3); }
+        .gate-chip-4 { border-bottom: 3px solid var(--bar-gate4); }
+        .gate-chip-5 { border-bottom: 3px solid var(--bar-gate5); }
+
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: var(--bg-console); }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #CFC6E4; }
+    </style>
+</head>
+<body class="font-sans min-h-screen">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 space-y-2 max-w-sm"></div>
+
+    <!-- Header -->
+    <header class="bg-[var(--bg-card)]/95 backdrop-blur border-b border-[var(--border-color)] sticky top-0 z-40 shadow-xs">
+        <div class="container mx-auto px-4 sm:px-6 py-4 flex flex-wrap justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-[var(--pill-usb)] border border-[var(--border-color)] flex items-center justify-center text-xl">📦</div>
+                <div>
+                    <h1 class="text-xl font-bold text-[var(--kpi-total)] tracking-tight">BC-RPS Control & Monitoring</h1>
+                    <p class="text-xs text-[var(--text-muted)]">Barcode-Based Regional Parcel Sorting System (MySQL: bc_rps_db)</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <!-- Machine State Header Pill -->
+                <div class="flex items-center gap-2 bg-[var(--bg-console)] border border-[var(--border-color)] px-3 py-1.5 rounded-lg text-xs">
+                    <span class="text-[var(--text-muted)]">เครื่องจักร:</span>
+                    <span id="header-machine-state" class="font-bold px-2 py-0.5 rounded border pill-usb">DISCONNECTED</span>
+                    <span id="header-com-info" class="font-mono font-medium px-2 py-0.5 rounded border pill-com hidden sm:inline">COM3 @ 115200</span>
+                </div>
+
+                <!-- Unacked Alarm Quick Badge -->
+                <a href="#alarm-section" id="header-alarm-badge" class="flex items-center gap-1.5 bg-[var(--bg-console)] border border-[var(--border-color)] px-3 py-1.5 rounded-lg text-xs text-[var(--text-primary)] hover:border-[var(--btn-stop)] transition">
+                    <span>🔔 Alarm:</span>
+                    <span id="header-alarm-count" class="font-bold text-[var(--text-muted)]">0</span>
+                </a>
+
+                <!-- Socket Connection Indicator -->
+                <div class="flex items-center gap-2 bg-[var(--pill-usb)] border border-[var(--border-color)] px-3 py-1.5 rounded-lg">
+                    <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-[var(--btn-estop)] animate-pulse"></span>
+                    <span id="status-text" class="text-xs text-[var(--text-muted)]">กำลังเชื่อมต่อ Server...</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Section 1: 5 KPI Cards -->
+        <section class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+            <div class="theme-card p-5 rounded-xl">
+                <p class="text-[var(--text-muted)] text-xs uppercase tracking-wider font-medium">พัสดุทั้งหมด (Total)</p>
+                <p id="kpi-total" class="text-3xl font-bold text-[var(--kpi-total)] mt-2 font-mono">0</p>
+                <p class="text-[11px] text-[var(--text-muted)] mt-1">ชิ้นสะสมในระบบ</p>
+            </div>
+            <div class="theme-card p-5 rounded-xl">
+                <p class="text-[var(--text-muted)] text-xs uppercase tracking-wider font-medium">คัดแยกสำเร็จ (Sorted)</p>
+                <p id="kpi-sorted" class="text-3xl font-bold text-[var(--kpi-sorted)] mt-2 font-mono">0</p>
+                <p class="text-[11px] text-[var(--text-muted)] mt-1">Gate 1 - Gate 4</p>
+            </div>
+            <div class="theme-card p-5 rounded-xl">
+                <p class="text-[var(--text-muted)] text-xs uppercase tracking-wider font-medium">ตกหล่น/ผิดพลาด (Rejected)</p>
+                <p id="kpi-rejected" class="text-3xl font-bold text-[var(--kpi-rejected)] mt-2 font-mono">0</p>
+                <p class="text-[11px] text-[var(--text-muted)] mt-1">Reject Gate (Gate 5)</p>
+            </div>
+            <div class="theme-card p-5 rounded-xl">
+                <p class="text-[var(--text-muted)] text-xs uppercase tracking-wider font-medium">ความแม่นยำ (Accuracy)</p>
+                <p id="kpi-accuracy" class="text-3xl font-bold text-[var(--kpi-accuracy)] mt-2 font-mono">0.00%</p>
+                <p class="text-[11px] text-[var(--text-muted)] mt-1">Sorted / Total</p>
+            </div>
+            <div class="theme-card p-5 rounded-xl col-span-2 md:col-span-1">
+                <p class="text-[var(--text-muted)] text-xs uppercase tracking-wider font-medium">อัตราคัดแยก (Throughput)</p>
+                <div class="flex items-baseline gap-1.5 mt-2">
+                    <p id="kpi-throughput" class="text-3xl font-bold text-[var(--kpi-throughput)] font-mono">0</p>
+                    <span class="text-xs text-[var(--text-muted)]">ชิ้น/นาที</span>
+                </div>
+                <p class="text-[11px] text-[var(--text-muted)] mt-1">Rolling 1 นาทีล่าสุด</p>
+            </div>
+        </section>
+
+        <!-- Section 2: Latest Parcel + Gate Chart (1-4 & Reject=5) + Machine Control -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Latest Parcel + Quick Scan Simulator -->
+            <div class="lg:col-span-4 theme-card p-5 rounded-xl flex flex-col justify-between gap-4">
+                <div>
+                    <h2 class="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[var(--bar-gate1)]"></span> พัสดุชิ้นล่าสุดบนสายพาน
+                    </h2>
+                    <div class="theme-console p-5 rounded-lg text-center mt-4">
+                        <p class="text-[11px] text-[var(--text-muted)] uppercase tracking-wider">Barcode Data</p>
+                        <p id="live-barcode" class="text-2xl font-mono font-bold text-[var(--text-primary)] mt-1 break-all">-</p>
+                        <p id="live-time" class="text-[11px] text-[var(--text-muted)] mt-1">-</p>
+
+                        <div class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-[var(--border-color)]">
+                            <div>
+                                <p class="text-[11px] text-[var(--text-muted)]">เป้าหมายประตู</p>
+                                <p id="live-gate" class="text-base font-semibold text-[var(--kpi-accuracy)] mt-1">-</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-[var(--text-muted)]">สถานะ</p>
+                                <p id="live-status" class="text-base font-semibold text-[var(--text-muted)] mt-1">-</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Scan Test -->
+                <div class="border-t border-[var(--border-color)] pt-3">
+                    <p class="text-xs text-[var(--text-muted)] mb-2">ทดสอบสแกนบาร์โค้ด (POST /api/check-parcel)</p>
+                    <form id="scan-test-form" class="flex gap-2">
+                        <input id="scan-barcode-input" type="text" placeholder="เช่น TH-N-995 หรือ UNKNOWN-1"
+                               class="flex-1 theme-input rounded-lg px-3 py-1.5 text-sm font-mono">
+                        <button type="submit" class="px-3.5 py-1.5 btn-export text-xs font-semibold rounded-lg transition cursor-pointer">
+                            Scan
+                        </button>
+                    </form>
+                    <div class="flex flex-wrap gap-1.5 mt-2">
+                        <button type="button" onclick="quickScan('TH-N-995')" class="text-[11px] px-2 py-1 rounded theme-btn-neutral gate-chip-1 font-mono transition cursor-pointer">TH-N-995 (G1)</button>
+                        <button type="button" onclick="quickScan('TH-C-201')" class="text-[11px] px-2 py-1 rounded theme-btn-neutral gate-chip-2 font-mono transition cursor-pointer">TH-C-201 (G2)</button>
+                        <button type="button" onclick="quickScan('TH-NE-705')" class="text-[11px] px-2 py-1 rounded theme-btn-neutral gate-chip-3 font-mono transition cursor-pointer">TH-NE-705 (G3)</button>
+                        <button type="button" onclick="quickScan('TH-S-442')" class="text-[11px] px-2 py-1 rounded theme-btn-neutral gate-chip-4 font-mono transition cursor-pointer">TH-S-442 (G4)</button>
+                        <button type="button" onclick="quickScan('INVALID-999')" class="text-[11px] px-2 py-1 rounded theme-btn-neutral gate-chip-5 font-mono transition cursor-pointer">INVALID-999 (Reject=5)</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gate Bar Chart (Gate 1-4 & Reject=5) -->
+            <div class="lg:col-span-4 theme-card p-5 rounded-xl flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-base font-semibold text-[var(--text-primary)]">📊 สถิติการคัดแยกรายประตู</h2>
+                    <span class="text-[11px] text-[var(--text-muted)]">Gate 1-4 & Reject = 5</span>
+                </div>
+                <div class="flex-1 min-h-[260px] flex items-center justify-center">
+                    <canvas id="regionChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Machine Status & Control Panel -->
+            <div class="lg:col-span-4 theme-card p-5 rounded-xl flex flex-col justify-between gap-4">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-semibold text-[var(--text-primary)]">⚙️ สถานะเครื่องจักร & ควบคุม</h2>
+                        <span id="machine-state-badge" class="text-xs font-bold px-2.5 py-1 rounded-full border pill-usb">DISCONNECTED</span>
+                    </div>
+
+                    <!-- COM Port & Baud Config -->
+                    <div class="grid grid-cols-2 gap-2 mt-3">
+                        <div>
+                            <label class="text-[11px] text-[var(--text-muted)]">COM Port</label>
+                            <input id="input-com-port" type="text" value="COM3" class="w-full mt-1 theme-input rounded-lg px-2.5 py-1.5 text-xs font-mono">
+                        </div>
+                        <div>
+                            <label class="text-[11px] text-[var(--text-muted)]">Baud Rate</label>
+                            <select id="input-baud-rate" class="w-full mt-1 theme-input rounded-lg px-2.5 py-1.5 text-xs font-mono">
+                                <option value="9600">9600</option>
+                                <option value="57600">57600</option>
+                                <option value="115200" selected>115200</option>
+                                <option value="230400">230400</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <button type="button" onclick="sendMachineCommand('CONNECT')" class="py-1.5 px-3 rounded-lg border pill-com hover:brightness-95 text-xs font-semibold transition cursor-pointer">
+                            🔌 Connect
+                        </button>
+                        <button type="button" onclick="sendMachineCommand('DISCONNECT')" class="py-1.5 px-3 rounded-lg border pill-usb hover:brightness-95 text-xs font-semibold transition cursor-pointer">
+                            ⏏ Disconnect
+                        </button>
+                    </div>
+
+                    <!-- Remote Control Safety Toggle -->
+                    <div class="flex items-center justify-between theme-console rounded-lg px-3 py-2.5 mt-3">
+                        <div>
+                            <p class="text-xs font-medium text-[var(--text-primary)]">Remote Control Mode</p>
+                            <p class="text-[11px] text-[var(--text-muted)]">เปิดเพื่ออนุญาตสั่งงานจาก Dashboard</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input id="remote-control-toggle" type="checkbox" class="sr-only peer" onchange="toggleRemoteControl(this.checked)">
+                            <div class="w-11 h-6 bg-[#D5D2E3] rounded-full peer peer-checked:bg-[var(--kpi-sorted)] after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow-xs after:transition-all peer-checked:after:translate-x-full"></div>
+                        </label>
+                    </div>
+
+                    <!-- Operating Command Buttons -->
+                    <div class="grid grid-cols-2 gap-2 mt-3">
+                        <button type="button" data-remote-cmd onclick="sendMachineCommand('START')" class="py-2 rounded-lg btn-start disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold transition cursor-pointer">
+                            ▶ START
+                        </button>
+                        <button type="button" data-remote-cmd onclick="sendMachineCommand('STOP')" class="py-2 rounded-lg btn-stop disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold transition cursor-pointer">
+                            ⏸ STOP / IDLE
+                        </button>
+                        <button type="button" data-remote-cmd onclick="sendMachineCommand('RESET')" class="py-2 rounded-lg btn-export disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold transition cursor-pointer">
+                            ↺ RESET
+                        </button>
+                        <button type="button" onclick="sendMachineCommand('E-STOP')" class="py-2 rounded-lg btn-estop text-xs font-bold shadow-xs transition cursor-pointer">
+                            🛑 E-STOP
+                        </button>
+                    </div>
+
+                    <!-- Manual Gate Test -->
+                    <div class="mt-3">
+                        <p class="text-[11px] text-[var(--text-muted)] mb-1.5">ทดสอบประตูกั้น (Manual Gate Test)</p>
+                        <div class="grid grid-cols-5 gap-1.5">
+                            <button type="button" data-remote-cmd onclick="sendMachineCommand('TEST_GATE_1')" class="py-1.5 rounded theme-btn-neutral gate-chip-1 disabled:opacity-45 text-[11px] font-mono font-semibold transition cursor-pointer">G1</button>
+                            <button type="button" data-remote-cmd onclick="sendMachineCommand('TEST_GATE_2')" class="py-1.5 rounded theme-btn-neutral gate-chip-2 disabled:opacity-45 text-[11px] font-mono font-semibold transition cursor-pointer">G2</button>
+                            <button type="button" data-remote-cmd onclick="sendMachineCommand('TEST_GATE_3')" class="py-1.5 rounded theme-btn-neutral gate-chip-3 disabled:opacity-45 text-[11px] font-mono font-semibold transition cursor-pointer">G3</button>
+                            <button type="button" data-remote-cmd onclick="sendMachineCommand('TEST_GATE_4')" class="py-1.5 rounded theme-btn-neutral gate-chip-4 disabled:opacity-45 text-[11px] font-mono font-semibold transition cursor-pointer">G4</button>
+                            <button type="button" data-remote-cmd onclick="sendMachineCommand('TEST_GATE_5')" class="py-1.5 rounded theme-btn-neutral gate-chip-5 disabled:opacity-45 text-[11px] font-mono font-semibold transition cursor-pointer">G5</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Machine Meta Footer -->
+                <div class="flex justify-between items-center text-[11px] text-[var(--text-muted)] border-t border-[var(--border-color)] pt-2.5 font-mono">
+                    <span>Last CMD: <strong id="machine-last-cmd" class="text-[var(--text-primary)]">-</strong></span>
+                    <span>Sync: <span id="machine-last-sync">-</span></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 3: Live Serial Monitor + Alarm Log (with Ack) -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+            <!-- Live Serial Monitor -->
+            <div class="theme-card p-5 rounded-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h2 class="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[var(--kpi-sorted)]"></span> Live Serial Monitor
+                    </h2>
+                    <div class="flex items-center gap-1.5">
+                        <select id="serial-dir-filter" onchange="renderSerialLogs()" class="theme-input rounded-md px-2 py-1 text-xs">
+                            <option value="ALL">ALL</option>
+                            <option value="RX">RX</option>
+                            <option value="TX">TX</option>
+                            <option value="SYS">SYS</option>
+                        </select>
+                        <button id="serial-pause-btn" type="button" onclick="toggleSerialPause()" class="px-2.5 py-1 rounded-md theme-btn-neutral text-xs transition cursor-pointer">
+                            ⏸ Pause
+                        </button>
+                        <button type="button" onclick="clearSerialView()" class="px-2.5 py-1 rounded-md theme-btn-neutral text-xs transition cursor-pointer">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+                <div id="serial-terminal" class="theme-console rounded-lg p-3 h-72 overflow-y-auto font-mono text-xs space-y-1.5 scrollbar-thin">
+                    <p class="text-[var(--text-muted)]">รอรับข้อมูลจาก Serial / ESP32...</p>
+                </div>
+
+                <form id="serial-send-form" class="flex gap-2 mt-3">
+                    <input id="serial-cmd-input" type="text" placeholder="ส่งคำสั่ง Serial แบบ Raw (เช่น PING หรือ STATUS)"
+                           class="flex-1 theme-input rounded-lg px-3 py-1.5 text-xs font-mono">
+                    <button type="submit" data-remote-cmd class="px-3.5 py-1.5 btn-export disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold rounded-lg transition cursor-pointer">
+                        Send TX
+                    </button>
+                </form>
+            </div>
+
+            <!-- Alarm Log + Ack -->
+            <div id="alarm-section" class="theme-card p-5 rounded-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-semibold text-[var(--text-primary)]">🚨 Alarm Log</h2>
+                        <span id="alarm-unacked-pill" class="text-xs font-bold px-2.5 py-0.5 rounded-full border pill-running">0 Unacked</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer select-none">
+                            <input id="alarm-only-unacked" type="checkbox" onchange="renderAlarms()" class="rounded border-[var(--border-color)] accent-[var(--kpi-throughput)]">
+                            เฉพาะยังไม่ Ack
+                        </label>
+                        <button type="button" onclick="ackAllAlarms()" class="px-2.5 py-1 rounded-md btn-stop text-xs font-semibold transition cursor-pointer">
+                            Ack All
+                        </button>
+                    </div>
+                </div>
+
+                <div id="alarm-list" class="theme-console rounded-lg p-3 h-[332px] overflow-y-auto space-y-2 scrollbar-thin">
+                    <p class="text-xs text-[var(--text-muted)] text-center py-10">ไม่มีรายการแจ้งเตือน (Alarm)</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 4: Traceability Log + Export CSV -->
+        <section class="theme-card p-5 rounded-xl">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-base font-semibold text-[var(--text-primary)]">📋 Traceability Log (ประวัติการคัดแยกพัสดุ)</h2>
+                    <p class="text-xs text-[var(--text-muted)] mt-0.5">แสดงผล <span id="trace-shown-count" class="font-mono font-semibold text-[var(--text-primary)]">0</span> จากทั้งหมด <span id="trace-total-count" class="font-mono font-semibold text-[var(--text-primary)]">0</span> รายการ</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="fetchTraceability()" class="px-3 py-1.5 rounded-lg theme-btn-neutral text-xs font-medium transition cursor-pointer">
+                        🔄 รีเฟรช
+                    </button>
+                    <button type="button" onclick="exportTraceabilityCsv()" class="px-3.5 py-1.5 rounded-lg btn-export text-xs font-semibold transition cursor-pointer">
+                        ⬇ Export CSV
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 mb-4">
+                <input id="filter-search" type="text" placeholder="ค้นหา Barcode / Region..."
+                       onkeydown="if(event.key==='Enter') fetchTraceability()"
+                       class="lg:col-span-2 theme-input rounded-lg px-3 py-1.5 text-xs">
+                <select id="filter-status" onchange="fetchTraceability()" class="theme-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="">สถานะ: ทั้งหมด</option>
+                    <option value="Sorted">Sorted</option>
+                    <option value="Rejected">Rejected</option>
+                </select>
+                <select id="filter-gate" onchange="fetchTraceability()" class="theme-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="">ประตู: ทั้งหมด</option>
+                    <option value="1">Gate 1 (North)</option>
+                    <option value="2">Gate 2 (Central)</option>
+                    <option value="3">Gate 3 (Northeast)</option>
+                    <option value="4">Gate 4 (South)</option>
+                    <option value="5">Gate 5 (Reject)</option>
+                </select>
+                <input id="filter-from" type="date" onchange="fetchTraceability()" title="ตั้งแต่วันที่"
+                       class="theme-input rounded-lg px-2.5 py-1.5 text-xs">
+                <div class="flex gap-1.5">
+                    <input id="filter-to" type="date" onchange="fetchTraceability()" title="ถึงวันที่"
+                           class="flex-1 min-w-0 theme-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <button type="button" onclick="resetTraceFilters()" title="ล้างตัวกรอง"
+                            class="px-2.5 py-1.5 rounded-lg theme-btn-neutral text-xs text-[var(--text-muted)] transition cursor-pointer">
+                        ✕
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="overflow-x-auto border border-[var(--border-color)] rounded-lg">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-[var(--bg-console)] text-[var(--text-muted)] uppercase tracking-wider border-b border-[var(--border-color)]">
+                        <tr>
+                            <th class="px-4 py-3 font-medium">ID</th>
+                            <th class="px-4 py-3 font-medium">Timestamp</th>
+                            <th class="px-4 py-3 font-medium">Barcode</th>
+                            <th class="px-4 py-3 font-medium">Region</th>
+                            <th class="px-4 py-3 font-medium">Gate</th>
+                            <th class="px-4 py-3 font-medium">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trace-tbody" class="divide-y divide-[var(--border-color)] bg-[var(--bg-card)]">
+                        <tr>
+                            <td colspan="6" class="px-4 py-8 text-center text-[var(--text-muted)]">ยังไม่มีข้อมูลการคัดแยกพัสดุ</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // =========================================================================
+        // State & Helpers
+        // =========================================================================
+        const socket = io();
+        let serialLogs = [];
+        let alarmLogs = [];
+        let serialPaused = false;
+        let currentMachineStatus = null;
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatTime(val) {
+            if (!val) return '-';
+            const d = new Date(val);
+            if (Number.isNaN(d.getTime())) return String(val);
+            return d.toLocaleString('th-TH', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            });
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'pill-running',
+                error: 'pill-critical',
+                warning: 'pill-warning',
+                info: 'pill-com'
+            };
+            const el = document.createElement('div');
+            el.className = `px-4 py-2.5 rounded-lg border text-xs font-medium shadow-md transition-opacity ${colors[type] || colors.info}`;
+            el.textContent = message;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
+        }
+
+        // =========================================================================
+        // Chart.js (Gate 1-4 & Reject = 5)
+        // =========================================================================
+        const cssVar = (name, fallback) =>
+            getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+        const ctx = document.getElementById('regionChart').getContext('2d');
+        const regionChart = new Chart(ctx, {
+            type: 'bar',
+            plugins: [ChartDataLabels],
+            data: {
+                labels: [
+                    ['Gate 1', 'ภาคเหนือ'],
+                    ['Gate 2', 'ภาคกลาง'],
+                    ['Gate 3', 'ภาคอีสาน'],
+                    ['Gate 4', 'ภาคใต้'],
+                    ['Reject', '(Gate 5)']
+                ],
+                datasets: [{
+                    label: 'จำนวนพัสดุ (ชิ้น)',
+                    data: [0, 0, 0, 0, 0],
+                    backgroundColor: [
+                        cssVar('--bar-gate1', '#8BD9C9'),
+                        cssVar('--bar-gate2', '#98C5FC'),
+                        cssVar('--bar-gate3', '#FCD882'),
+                        cssVar('--bar-gate4', '#C7B8FD'),
+                        cssVar('--bar-gate5', '#FEA6A5')
+                    ],
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    datalabels: {
+                        anchor: 'end',
+                        align: 'top',
+                        color: cssVar('--text-primary', '#434953'),
+                        font: { weight: 'bold', size: 13 },
+                        formatter: (v) => v
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: cssVar('--border-color', '#E8E3F2') },
+                        ticks: { color: cssVar('--text-muted', '#64748B'), precision: 0 },
+                        grace: '15%'
+                    },
+                    x: {
+                        ticks: { color: cssVar('--text-primary', '#434953'), font: { size: 11 } },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+
+        // =========================================================================
+        // UI Updaters
+        // =========================================================================
+        function updateKpiUI(kpi) {
+            if (!kpi) return;
+            document.getElementById('kpi-total').textContent = kpi.total ?? 0;
+            document.getElementById('kpi-sorted').textContent = kpi.sorted ?? 0;
+            document.getElementById('kpi-rejected').textContent = kpi.rejected ?? 0;
+            document.getElementById('kpi-accuracy').textContent = `${Number(kpi.accuracy_rate ?? 0).toFixed(2)}%`;
+            document.getElementById('kpi-throughput').textContent = kpi.throughput_per_min ?? 0;
+        }
+
+        function updateGateChart(data) {
+            const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+            if (data.gate_counts) {
+                for (let g = 1; g <= 5; g++) {
+                    counts[g] = Number(data.gate_counts[g] ?? 0);
+                }
+            } else if (Array.isArray(data.gate_stats)) {
+                data.gate_stats.forEach((item) => {
+                    const g = Number(item.gate_assigned);
+                    if (g >= 1 && g <= 5) counts[g] = Number(item.count || 0);
+                });
+            }
+            regionChart.data.datasets[0].data = [counts[1], counts[2], counts[3], counts[4], counts[5]];
+            regionChart.update();
+        }
+
+        function updateLatestParcelUI(parcel) {
+            if (!parcel) return;
+            document.getElementById('live-barcode').textContent = parcel.barcode_data || '-';
+            document.getElementById('live-time').textContent = formatTime(parcel.created_at);
+            const gateNum = Number(parcel.gate_assigned);
+            const liveGateEl = document.getElementById('live-gate');
+            liveGateEl.textContent = gateNum === 5
+                ? 'Gate 5 (Reject Gate)'
+                : `Gate ${gateNum} (${parcel.region || 'Unknown'})`;
+            liveGateEl.className = `text-base font-semibold mt-1 ${gateNum === 5 ? 'text-[var(--kpi-rejected)]' : 'text-[var(--kpi-accuracy)]'}`;
+
+            const statusEl = document.getElementById('live-status');
+            statusEl.textContent = parcel.status || '-';
+            statusEl.className = `inline-block text-sm font-semibold mt-1 px-2.5 py-0.5 rounded-full border ${parcel.status === 'Sorted' ? 'pill-sorted' : 'pill-critical'}`;
+        }
+
+        function updateMachineStatusUI(status) {
+            if (!status) return;
+            currentMachineStatus = status;
+
+            const stateColors = {
+                RUNNING: 'pill-running',
+                IDLE: 'pill-warning',
+                'E-STOP': 'pill-critical animate-pulse',
+                DISCONNECTED: 'pill-usb'
+            };
+            const badgeStyle = stateColors[status.state] || stateColors.DISCONNECTED;
+
+            const badge = document.getElementById('machine-state-badge');
+            badge.textContent = status.state;
+            badge.className = `text-xs font-bold px-2.5 py-1 rounded-full border ${badgeStyle}`;
+
+            const headerBadge = document.getElementById('header-machine-state');
+            headerBadge.textContent = status.state;
+            headerBadge.className = `font-bold px-2 py-0.5 rounded border ${badgeStyle}`;
+
+            document.getElementById('header-com-info').textContent = `${status.com_port || '-'} @ ${status.baud_rate || 115200}`;
+
+            const comInput = document.getElementById('input-com-port');
+            if (document.activeElement !== comInput && status.com_port) {
+                comInput.value = status.com_port;
+            }
+            const baudSelect = document.getElementById('input-baud-rate');
+            if (document.activeElement !== baudSelect && status.baud_rate) {
+                baudSelect.value = String(status.baud_rate);
+            }
+
+            const remoteToggle = document.getElementById('remote-control-toggle');
+            remoteToggle.checked = Boolean(status.remote_control_enabled);
+
+            document.querySelectorAll('[data-remote-cmd]').forEach((btn) => {
+                btn.disabled = !status.remote_control_enabled;
+            });
+
+            document.getElementById('machine-last-cmd').textContent = status.last_command || '-';
+            document.getElementById('machine-last-sync').textContent = formatTime(status.last_sync_at);
+        }
+
+        function renderSerialLogs() {
+            const container = document.getElementById('serial-terminal');
+            const dirFilter = document.getElementById('serial-dir-filter').value;
+            const filtered = dirFilter === 'ALL'
+                ? serialLogs
+                : serialLogs.filter((l) => l.direction === dirFilter);
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<p class="text-[var(--text-muted)]">ไม่มีข้อมูล Serial Log ตามตัวกรองนี้</p>';
+                return;
+            }
+
+            const dirBadge = {
+                RX: 'pill-sorted',
+                TX: 'pill-com',
+                SYS: 'pill-usb'
+            };
+            const sevText = {
+                CRITICAL: 'text-[var(--kpi-rejected)]',
+                WARNING: 'text-[#8C6214]',
+                INFO: 'text-[var(--text-primary)]'
+            };
+
+            container.innerHTML = filtered.slice(0, 120).map((log) => {
+                const dClass = dirBadge[log.direction] || dirBadge.SYS;
+                const sClass = sevText[log.severity] || sevText.INFO;
+                return `
+                    <div class="flex items-start gap-2 border-b border-[var(--border-color)] pb-1">
+                        <span class="text-[var(--text-muted)] shrink-0">${escapeHtml(formatTime(log.created_at).split(' ').pop())}</span>
+                        <span class="px-1.5 py-0.2 rounded border text-[10px] font-bold shrink-0 ${dClass}">${escapeHtml(log.direction)}</span>
+                        <span class="text-[10px] text-[var(--text-muted)] shrink-0">[${escapeHtml(log.event_type)}]</span>
+                        <div class="min-w-0 flex-1 break-all">
+                            <span class="font-semibold ${sClass}">${escapeHtml(log.payload)}</span>
+                            ${log.message ? `<span class="text-[var(--text-muted)] ml-1.5">— ${escapeHtml(log.message)}</span>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderAlarms() {
+            const container = document.getElementById('alarm-list');
+            const onlyUnacked = document.getElementById('alarm-only-unacked').checked;
+            const unackedCount = alarmLogs.filter((a) => !a.is_acked).length;
+
+            // Update alarm badges
+            const pill = document.getElementById('alarm-unacked-pill');
+            pill.textContent = `${unackedCount} Unacked`;
+            pill.className = unackedCount > 0
+                ? 'text-xs font-bold px-2.5 py-0.5 rounded-full border pill-critical animate-pulse'
+                : 'text-xs font-bold px-2.5 py-0.5 rounded-full border pill-running';
+
+            const headerCount = document.getElementById('header-alarm-count');
+            headerCount.textContent = unackedCount;
+            headerCount.className = unackedCount > 0 ? 'font-bold text-[var(--kpi-rejected)]' : 'font-bold text-[var(--kpi-sorted)]';
+
+            const list = onlyUnacked ? alarmLogs.filter((a) => !a.is_acked) : alarmLogs;
+            if (list.length === 0) {
+                container.innerHTML = '<p class="text-xs text-[var(--text-muted)] text-center py-10">ไม่มีรายการแจ้งเตือน (Alarm)</p>';
+                return;
+            }
+
+            container.innerHTML = list.map((alarm) => {
+                const isCrit = alarm.severity === 'CRITICAL' || alarm.event_type === 'ERR';
+                const sevClass = isCrit ? 'pill-critical' : 'pill-warning';
+                const rowBg = alarm.is_acked
+                    ? 'bg-[var(--bg-card)] border-[var(--border-color)] opacity-75'
+                    : isCrit
+                        ? 'bg-[#FDF4F5] border-[#F0BEC5]'
+                        : 'bg-[#FEF9EE] border-[#EED39A]';
+
+                return `
+                    <div class="p-3 rounded-lg border ${rowBg} flex items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${sevClass}">${escapeHtml(alarm.severity)}</span>
+                                <span class="text-[10px] font-mono text-[var(--text-muted)]">${escapeHtml(alarm.direction)}/${escapeHtml(alarm.event_type)}</span>
+                                <span class="text-[11px] font-mono text-[var(--text-primary)] font-semibold">${escapeHtml(alarm.payload)}</span>
+                            </div>
+                            <p class="text-xs text-[var(--text-primary)] mt-1">${escapeHtml(alarm.message || '-')}</p>
+                            <p class="text-[10px] text-[var(--text-muted)] mt-1 font-mono">
+                                เกิดเมื่อ: ${escapeHtml(formatTime(alarm.created_at))}
+                                ${alarm.is_acked ? ` • Acked: ${escapeHtml(formatTime(alarm.acked_at))}` : ''}
+                            </p>
+                        </div>
+                        <div class="shrink-0">
+                            ${alarm.is_acked
+                                ? '<span class="inline-block text-[11px] px-2.5 py-1 rounded border pill-sorted font-medium">✓ Acked</span>'
+                                : `<button type="button" onclick="ackAlarm(${alarm.id})" class="px-3 py-1 rounded-md btn-estop text-xs font-semibold transition cursor-pointer">Ack</button>`
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderTraceabilityTable(logs, total) {
+            const tbody = document.getElementById('trace-tbody');
+            document.getElementById('trace-shown-count').textContent = logs.length;
+            document.getElementById('trace-total-count').textContent = total ?? logs.length;
+
+            if (!logs || logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-[var(--text-muted)]">ไม่พบข้อมูลการคัดแยกพัสดุตามเงื่อนไขที่เลือก</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = logs.map((row) => {
+                const isSorted = row.status === 'Sorted';
+                const statusBadge = isSorted ? 'pill-sorted' : 'pill-critical';
+                const gateNum = Number(row.gate_assigned);
+                const gateLabel = gateNum === 5 ? 'Gate 5 (Reject)' : `Gate ${gateNum}`;
+
+                return `
+                    <tr class="hover:bg-[var(--bg-console)] transition">
+                        <td class="px-4 py-2.5 font-mono text-[var(--text-muted)]">#${escapeHtml(row.id)}</td>
+                        <td class="px-4 py-2.5 font-mono text-[var(--text-primary)] whitespace-nowrap">${escapeHtml(formatTime(row.created_at))}</td>
+                        <td class="px-4 py-2.5 font-mono font-semibold text-[var(--text-primary)]">${escapeHtml(row.barcode_data)}</td>
+                        <td class="px-4 py-2.5 text-[var(--text-primary)]">${escapeHtml(row.region || '-')}</td>
+                        <td class="px-4 py-2.5 font-mono font-semibold ${gateNum === 5 ? 'text-[var(--kpi-rejected)]' : 'text-[var(--kpi-sorted)]'}">${escapeHtml(gateLabel)}</td>
+                        <td class="px-4 py-2.5">
+                            <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadge}">${escapeHtml(row.status)}</span>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function hasActiveTraceFilters() {
+            return Boolean(
+                document.getElementById('filter-search').value.trim() ||
+                document.getElementById('filter-status').value ||
+                document.getElementById('filter-gate').value ||
+                document.getElementById('filter-from').value ||
+                document.getElementById('filter-to').value
+            );
+        }
+
+        function updateFullDashboard(data) {
+            if (!data) return;
+            updateKpiUI(data.kpi || {
+                total: data.total ?? data.total_today ?? 0,
+                sorted: data.sorted ?? data.sorted_today ?? 0,
+                rejected: data.rejected ?? data.rejected_today ?? 0,
+                accuracy_rate: data.accuracy_rate ?? 0,
+                throughput_per_min: data.throughput_per_min ?? 0
+            });
+            updateGateChart(data);
+            updateLatestParcelUI(data.latest_parcel);
+            updateMachineStatusUI(data.machine_status);
+
+            if (Array.isArray(data.serial_logs) && !serialPaused) {
+                serialLogs = data.serial_logs;
+                renderSerialLogs();
+            }
+            if (Array.isArray(data.alarms)) {
+                alarmLogs = data.alarms;
+                renderAlarms();
+            }
+            if (hasActiveTraceFilters()) {
+                fetchTraceability();
+            } else if (Array.isArray(data.traceability_logs)) {
+                renderTraceabilityTable(data.traceability_logs, data.traceability_total);
+            }
+        }
+
+        // =========================================================================
+        // API Actions
+        // =========================================================================
+        async function quickScan(barcode) {
+            const trimmed = String(barcode || '').trim();
+            if (!trimmed) return;
+            try {
+                const res = await fetch('/api/check-parcel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ barcode: trimmed })
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Scan failed');
+                showToast(
+                    `${json.barcode} -> ${json.gate_name} (${json.status})`,
+                    json.status === 'Sorted' ? 'success' : 'warning'
+                );
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        document.getElementById('scan-test-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('scan-barcode-input');
+            await quickScan(input.value);
+            input.value = '';
+        });
+
+        async function toggleRemoteControl(enabled) {
+            try {
+                const res = await fetch('/api/machine/remote-control', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled })
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Toggle failed');
+                updateMachineStatusUI(json.machine_status);
+                showToast(`Remote Control: ${enabled ? 'ON' : 'OFF'}`, 'info');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function sendMachineCommand(command, payload = null) {
+            try {
+                const body = {
+                    command,
+                    com_port: document.getElementById('input-com-port').value.trim(),
+                    baud_rate: parseInt(document.getElementById('input-baud-rate').value, 10)
+                };
+                if (payload) body.payload = payload;
+
+                const res = await fetch('/api/machine/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Command failed');
+                updateMachineStatusUI(json.machine_status);
+                showToast(`ส่งคำสั่ง ${command} สำเร็จ`, command === 'E-STOP' ? 'error' : 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        document.getElementById('serial-send-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('serial-cmd-input');
+            const payload = input.value.trim();
+            if (!payload) return;
+            await sendMachineCommand('RAW', payload);
+            input.value = '';
+        });
+
+        function toggleSerialPause() {
+            serialPaused = !serialPaused;
+            const btn = document.getElementById('serial-pause-btn');
+            btn.textContent = serialPaused ? '▶ Resume' : '⏸ Pause';
+            if (!serialPaused) socket.emit('dashboard:refresh');
+        }
+
+        function clearSerialView() {
+            serialLogs = [];
+            renderSerialLogs();
+        }
+
+        async function ackAlarm(id) {
+            try {
+                const res = await fetch(`/api/alarms/${id}/ack`, { method: 'POST' });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Ack failed');
+                showToast(`Acknowledge Alarm #${id} เรียบร้อย`, 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function ackAllAlarms() {
+            try {
+                const res = await fetch('/api/alarms/ack-all', { method: 'POST' });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Ack All failed');
+                showToast(`Acknowledge ทั้งหมด ${json.acked_count} รายการ`, 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function buildTraceQueryString() {
+            const params = new URLSearchParams();
+            const search = document.getElementById('filter-search').value.trim();
+            const status = document.getElementById('filter-status').value;
+            const gate = document.getElementById('filter-gate').value;
+            const from = document.getElementById('filter-from').value;
+            const to = document.getElementById('filter-to').value;
+            if (search) params.set('search', search);
+            if (status) params.set('status', status);
+            if (gate) params.set('gate', gate);
+            if (from) params.set('from', from);
+            if (to) params.set('to', to);
+            return params.toString();
+        }
+
+        async function fetchTraceability() {
+            try {
+                const qs = buildTraceQueryString();
+                const res = await fetch(`/api/traceability?limit=100${qs ? `&${qs}` : ''}`);
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.message || 'Fetch failed');
+                renderTraceabilityTable(json.logs || [], json.total ?? 0);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function resetTraceFilters() {
+            document.getElementById('filter-search').value = '';
+            document.getElementById('filter-status').value = '';
+            document.getElementById('filter-gate').value = '';
+            document.getElementById('filter-from').value = '';
+            document.getElementById('filter-to').value = '';
+            fetchTraceability();
+        }
+
+        function exportTraceabilityCsv() {
+            const qs = buildTraceQueryString();
+            const url = `/api/traceability/export${qs ? `?${qs}` : ''}`;
+            window.location.href = url;
+        }
+
+        // =========================================================================
+        // Socket.io Event Listeners
+        // =========================================================================
+        socket.on('connect', () => {
+            document.getElementById('status-dot').className = 'w-2.5 h-2.5 rounded-full bg-[var(--kpi-sorted)]';
+            document.getElementById('status-text').textContent = 'เชื่อมต่อเรียลไทม์แล้ว';
+            document.getElementById('status-text').className = 'text-xs font-medium text-[var(--kpi-sorted)]';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('status-dot').className = 'w-2.5 h-2.5 rounded-full bg-[var(--btn-estop)] animate-pulse';
+            document.getElementById('status-text').textContent = 'ขาดการเชื่อมต่อ...';
+            document.getElementById('status-text').className = 'text-xs font-medium text-[var(--kpi-rejected)]';
+        });
+
+        socket.on('init-dashboard', (data) => updateFullDashboard(data));
+        socket.on('dashboard:update', (data) => updateFullDashboard(data));
+        socket.on('new-parcel', (data) => updateFullDashboard(data));
+        socket.on('kpi:update', (kpi) => updateKpiUI(kpi));
+        socket.on('machine:status', (status) => updateMachineStatusUI(status));
+
+        socket.on('serial:log', (log) => {
+            if (serialPaused || !log) return;
+            if (!serialLogs.some((item) => item.id === log.id)) {
+                serialLogs.unshift(log);
+                if (serialLogs.length > 200) serialLogs.pop();
+                renderSerialLogs();
+            }
+        });
+
+        socket.on('alarm:new', (alarm) => {
+            if (!alarm) return;
+            if (!alarmLogs.some((item) => item.id === alarm.id)) {
+                alarmLogs.unshift(alarm);
+                renderAlarms();
+            }
+        });
+
+        socket.on('alarm:acked', ({ alarm }) => {
+            if (!alarm) return;
+            const idx = alarmLogs.findIndex((a) => a.id === alarm.id);
+            if (idx >= 0) alarmLogs[idx] = alarm;
+            renderAlarms();
+        });
+
+        socket.on('alarm:acked-all', () => {
+            const now = new Date().toISOString();
+            alarmLogs = alarmLogs.map((a) => ({ ...a, is_acked: true, acked_at: a.acked_at || now }));
+            renderAlarms();
+        });
+    </script>
+</body>
+</html>
