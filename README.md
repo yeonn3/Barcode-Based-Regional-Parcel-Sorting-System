@@ -1,1 +1,0 @@
-# Barcode-Based-Regional-Parcel-Sorting-System
